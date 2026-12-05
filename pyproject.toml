@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ocertmonitor"
+version = "3.0"
+description = "Certificate Transparency log monitor with typosquatting & IDN homograph detection"
+readme = "README.md"
+requires-python = ">=3.8"
+license = { text = "GPL-3.0" }
+authors = [{ name = "khaled.s.haddad" }]
+
+[project.urls]
+Homepage = "https://owlsec.org"
+
+[project.scripts]
+OCertMonitor = "ocertmonitor.entry_point:main"
+
+[tool.setuptools]
+packages = ["ocertmonitor"]
