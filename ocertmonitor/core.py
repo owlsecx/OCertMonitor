@@ -507,7 +507,7 @@ def progress_bar(current: int, total: int, width: int = 30, label: str = "") -> 
 APP_NAME        = "OCertMonitor"
 
 
-VERSION         = "3.0"
+VERSION         = "1.0"
 
 
 SCHEMA_VERSION  = 2
