@@ -15,7 +15,7 @@ authors = [{ name = "khaled.s.haddad" }]
 Homepage = "https://owlsec.org"
 
 [project.scripts]
-OCertMonitor = "ocertmonitor.entry_point:main"
+OCertMonitor = "ocertmonitor.entry:main"
 
 [tool.setuptools]
 packages = ["ocertmonitor"]
