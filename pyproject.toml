@@ -3,6 +3,7 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
+dependencies = ["cryptography"]
 name = "ocertmonitor"
 version = "1.0"
 description = "Certificate Transparency log monitor with typosquatting & IDN homograph detection"

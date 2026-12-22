@@ -8,7 +8,7 @@ crt.sh / Cert Spotter / Facebook CT · typosquatting &amp; IDN homograph detecti
   <img src="https://img.shields.io/badge/Category-ORecon-0a0a0a?style=flat-square&labelColor=b30000" alt="Category ORecon"/>
   <img src="https://img.shields.io/badge/License-GPL--3.0--only-0a0a0a?style=flat-square&labelColor=b30000" alt="License GPL-3.0-only"/>
   <img src="https://img.shields.io/badge/Python%203-0a0a0a?style=flat-square&labelColor=b30000" alt="Python 3"/>
-  <img src="https://img.shields.io/badge/Deps-stdlib%20only-0a0a0a?style=flat-square&labelColor=b30000" alt="Deps stdlib only"/>
+  <img src="https://img.shields.io/badge/Deps-cryptography-0a0a0a?style=flat-square&labelColor=b30000" alt="Deps cryptography"/>
   <img src="https://img.shields.io/badge/OwlSec-Toolkit-0a0a0a?style=flat-square&labelColor=b30000" alt="OwlSec Toolkit"/>
   <img src="https://img.shields.io/badge/Version-1.0-0a0a0a?style=flat-square&labelColor=b30000" alt="Version 1.0"/>
 </p>
@@ -67,7 +67,7 @@ OCertMonitor.
 ## ⚙️ Requirements
 
 - **Linux**
-- Python 3.8+ (standard library only)
+- Python 3.8+ (requires cryptography)
 
 ---
 
@@ -170,3 +170,14 @@ This tool is part of the [OwlSec collection](https://github.com/owlsecx/owl-os#t
 © 2026 Khaled.s.Haddad / Owlsec LLC
 
 Released under the [GNU General Public License v3.0 only](LICENSE) (SPDX: `GPL-3.0-only`).
+
+## Local storage privacy
+
+Newly saved settings use an authenticated encrypted JSON envelope (Fernet).
+Install `cryptography` when running directly from source. Existing plaintext
+files remain readable and convert on their next save. Older releases cannot
+read the encrypted files. Keep a separate secure backup of
+`~/.local/share/owlsec-private/ocertmonitor.key` before moving data or reinstalling.
+Losing this key prevents recovery. The key is local to your Linux account.
+Anyone with access to both the key and the file can read the contents.
+Filenames, older copies and separate exports are outside this protection.

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+from .protected_json import read_private, write_private
 import shutil
 import threading
 from pathlib import Path
@@ -204,30 +205,18 @@ def load_config(custom_dir: str = "") -> Dict:
         _CONFIG_OVERRIDE[0] = os.path.abspath(clean_path(custom_dir))
     path = _cfg_path()
     if os.path.exists(path):
-        try:
-            with open(path, "r", encoding="utf-8") as f:
-                saved = json.load(f)
-            if not isinstance(saved, dict):
-                raise ValueError("top level is not an object")
-            merged = _typed_merge(_DEFAULT_CFG, saved)
-            merged["domains"]   = [d for d in merged["domains"] if isinstance(d, str)]
-            merged["allowlist"] = [r for r in merged["allowlist"] if isinstance(r, str)]
-            return merged
-        except Exception as e:
-            warn(f"Config {path} unreadable ({e}) — using defaults "
-                 f"(file left untouched until you change a setting)")
+        saved = read_private(path)
+        merged = _typed_merge(_DEFAULT_CFG, saved)
+        merged["domains"] = [d for d in merged["domains"] if isinstance(d, str)]
+        merged["allowlist"] = [r for r in merged["allowlist"] if isinstance(r, str)]
+        return merged
     return copy.deepcopy(_DEFAULT_CFG)
 
 
 def save_config():
     path = _cfg_path()
     ensure_parent(path)
-    # Owner-only permissions: the SMTP password / webhook are stored here.
-    atomic_write_json(path, _cfg, mode=0o600)
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
+    write_private(path, _cfg)
 
 
 def _compiled_allowlist() -> List[Any]:
