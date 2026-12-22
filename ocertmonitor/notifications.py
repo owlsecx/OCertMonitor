@@ -15,6 +15,8 @@ from email.mime.text import MIMEText
 from typing import Dict, List
 
 from .app import REQUESTS_OK
+if REQUESTS_OK:
+    from .app import requests
 
 from .scoring import threat_label
 from .core import dbg
