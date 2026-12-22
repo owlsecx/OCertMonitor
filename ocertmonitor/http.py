@@ -2,16 +2,14 @@ from __future__ import annotations
 
 from . import core
 
-from . import core
-
-from . import core
-
 import random
 import threading
 import time
 from typing import Any, Dict, Optional, Tuple
 
 from .app import REQUESTS_OK
+if REQUESTS_OK:
+    from .app import HTTPAdapter, Retry, requests
 from .core import APP_NAME, VERSION, WEBSITE
 
 _UA = f"{APP_NAME}/{VERSION} (+https://{WEBSITE})"
