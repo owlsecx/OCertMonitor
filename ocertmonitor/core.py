@@ -393,7 +393,7 @@ def nfo(msg: str):  print("  " + color("[*]", C.CYAN)    + "  " + color(str(msg)
 
 
 def dbg(msg: str):
-    if core._cfg.get("verbose"):
+    if _cfg.get("verbose"):
         print("  " + color("[~]", C.DIM) + "  " + color(str(msg), C.DIM))
 
 
