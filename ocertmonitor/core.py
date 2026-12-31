@@ -134,6 +134,7 @@ _DEFAULT_CFG: Dict = {
     "fallback":     True,
     "similarity":   True,
     "max_dist":     2,
+    "lookalikes":   False,      # Live Monitor also searches look-alike domains
     "allowlist":    [],
     "retention":    90,
     # Network
@@ -496,7 +497,7 @@ def progress_bar(current: int, total: int, width: int = 30, label: str = "") -> 
 APP_NAME        = "OCertMonitor"
 
 
-VERSION         = "1.0"
+VERSION         = "2.0.0"
 
 
 SCHEMA_VERSION  = 2

@@ -2,10 +2,6 @@ from __future__ import annotations
 
 from . import core
 
-from . import core
-
-from . import core
-
 from datetime import datetime, timezone
 from typing import Optional, Tuple
 
@@ -30,16 +26,12 @@ def compute_threat_score(
     lbl   = label.lower()
 
     # Base label scores
-    if "critical" in lbl or "unrelated" in lbl or "spoof" in lbl:
+    if "typosquat" in lbl:
         score += 70
-    elif "idn" in lbl or "punycode" in lbl or "homograph" in lbl:
-        score += 60
-    elif "typosquat" in lbl:
-        score += 45
-    elif "subdomain" in lbl and "idn" in lbl:
-        score += 50
     elif "subdomain" in lbl:
-        score += 20
+        score += 50 if "idn" in lbl else 20
+    elif "idn" in lbl or "punycode" in lbl:
+        score += 60
     else:
         score += 30
 
@@ -60,8 +52,8 @@ def compute_threat_score(
     # Subject contains brand name embedded oddly (e.g. paypal-login.evil.com)
     brand = tld_plus_one(base_domain).split(".")[0]
     sub_n = norm(subject)
-    if brand and brand in sub_n and not strict_match(sub_n, base_domain):
-        score += 10
+    if len(brand) >= 3 and brand in sub_n and not strict_match(sub_n, base_domain):
+        score += 30 if "unrelated" in lbl else 10
 
     return min(100, score)
 

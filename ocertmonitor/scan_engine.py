@@ -2,10 +2,6 @@ from __future__ import annotations
 
 from . import core
 
-from . import core
-
-from . import core
-
 import hashlib
 import json
 import socket
@@ -14,9 +10,9 @@ from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote_plus
 
-from .ct_sources import parse_entry, query_certspotter, query_crtsh
+from .ct_sources import merge_crtsh, parse_entry, query_certspotter, query_crtsh
 from .database import load_db, prune_db, save_db
-from .dates import norm, now_iso, parse_dt, strip_wildcard
+from .dates import norm, now_iso, parse_dt, strict_match, strip_wildcard
 from .http import HttpClient
 from .notifications import fire_notifications, wait_notifications
 from .core import abs_path, safe_append
@@ -24,7 +20,7 @@ from .core import acquire_lock, release_lock
 from .classify import classify
 from .core import C, color
 from .scoring import compute_threat_score, threat_label
-from .core import Spinner, dbg, err, nfo, ok, score_bar, suspicion_color, warn
+from .core import Spinner, dbg, err, nfo, ok, score_bar, strip_ansi, suspicion_color, warn
 from .core import APP_NAME, DEFAULT_DB_NAME, DEFAULT_JSONL, DEFAULT_LOG_NAME, VERSION
 
 def run_scan(
@@ -60,13 +56,14 @@ def run_scan(
     watched = sorted(set(strip_wildcard(d) for d in domains if norm(d)))
     if not watched:
         err("No valid domains to scan")
-        return {"new_total": 0, "alerts": [], "domains_scanned": 0, "elapsed": 0.0}
+        return {"new_total": 0, "alerts": [], "domains_scanned": 0, "elapsed": 0.0,
+                "failed": []}
 
     # Process lock: two scans writing the same seen-DB would lose updates.
     if not acquire_lock():
         err("Another OCertMonitor scan is running (lock held) — skipped this cycle")
         return {"new_total": 0, "alerts": [], "domains_scanned": 0, "elapsed": 0.0,
-                "locked": True}
+                "failed": [], "locked": True}
     try:
         return _run_scan_locked(watched, wildcard, fallback, similarity, max_dist,
                                 allowlist, retention, db_path, alert_log, alert_jsonl,
@@ -98,6 +95,7 @@ def _run_scan_locked(watched, wildcard, fallback, similarity, max_dist,
     run_ts       = now_iso()
     new_total    = 0
     all_alerts: List[Dict] = []
+    failed: List[str] = []          # domains no source could answer for
 
     t_start = time.monotonic()
 
@@ -110,12 +108,18 @@ def _run_scan_locked(watched, wildcard, fallback, similarity, max_dist,
         if baseline and verbose:
             nfo("First scan of this domain — baseline run (alerts logged, "
                 "notifications suppressed)")
-        query   = f"%.{domain}" if wildcard else domain
+        # "%.domain" does not match a certificate issued for the bare domain only
+        queries = [f"%.{domain}", domain] if wildcard else [domain]
 
         # ── Primary source: crt.sh ──
+        crt_rows: List[Dict] = []
+        src_err = None
         with Spinner(f"crt.sh — {domain}", silent=not verbose):
-            entries, src_err = query_crtsh(client, query)
-        source = "crtsh"
+            for query in queries:
+                part, e = query_crtsh(client, query)
+                crt_rows.extend(part)
+                src_err = src_err or e
+        entries = [(x, "crtsh") for x in merge_crtsh(crt_rows)]
 
         if src_err and verbose:
             warn(f"crt.sh error: {src_err}")
@@ -127,22 +131,21 @@ def _run_scan_locked(watched, wildcard, fallback, similarity, max_dist,
                 nfo("Trying Cert Spotter fallback…")
             with Spinner(f"Cert Spotter — {domain}", silent=not verbose):
                 fb, fb_err = query_certspotter(client, domain, wildcard)
-            if fb:
-                entries = fb
-                source  = "certspotter"
+            entries.extend((x, "certspotter") for x in fb)
+            if not fb_err:
                 query_failed = False
-            elif not fb_err:
-                query_failed = False
-            elif fb_err and verbose:
+            elif verbose:
                 warn(f"Cert Spotter: {fb_err}")
 
-        src_label = "crt.sh" if source == "crtsh" else "Cert Spotter"
+        if query_failed:
+            failed.append(domain)
         if verbose:
-            nfo(f"{len(entries)} entries from {src_label}")
+            nfo(f"{len(entries)} entries received")
 
         new_in_domain = 0
 
-        for entry in entries:
+        for entry, source in entries:
+            src_label = "crt.sh" if source == "crtsh" else "Cert Spotter"
             try:
                 cid, iss, nb_str, subjects = parse_entry(entry, source)
 
@@ -150,18 +153,27 @@ def _run_scan_locked(watched, wildcard, fallback, similarity, max_dist,
                 if last_dt and nb_dt and nb_dt <= last_dt - NB_GRACE:
                     continue
 
-                # Stable cert fingerprint
+                # crt.sh lists the pre-certificate and the certificate separately and
+                # both sources know the same ones: identify by date and own names.
+                own       = [n for n in subjects if strict_match(strip_wildcard(n), domain)]
+                cert_hash = hashlib.sha256(json.dumps(
+                    {"nb": nb_dt.isoformat() if nb_dt else nb_str,
+                     "sub": own or subjects, "dom": domain}, sort_keys=True,
+                ).encode()).hexdigest()
+
+                # Fingerprint written by earlier versions, still valid in the DB
                 identity  = {"src": source, "id": cid, "iss": iss,
                              "nb": nb_str, "sub": sorted(subjects)}
-                cert_hash = hashlib.sha256(
+                old_hash  = hashlib.sha256(
                     json.dumps(identity, sort_keys=True).encode()
                 ).hexdigest()
 
-                if cert_hash in seen_set:
+                known = cert_hash in seen_set or old_hash in seen_set
+                if cert_hash not in seen_set:
+                    seen_set.add(cert_hash)
+                    seen[cert_hash] = run_ts
+                if known:
                     continue
-
-                seen_set.add(cert_hash)
-                seen[cert_hash] = run_ts
 
                 # Classify ALL subjects from this cert
                 for subj in subjects:
@@ -241,8 +253,10 @@ def _run_scan_locked(watched, wildcard, fallback, similarity, max_dist,
         if verbose:
             if new_in_domain:
                 warn(f"{new_in_domain} new cert(s) for {domain}")
-            else:
+            elif not query_failed:
                 ok(f"No new certs for {domain}")
+            if query_failed:
+                err(f"CT query failed for {domain} — result incomplete, will retry next run")
 
     elapsed = time.monotonic() - t_start
     db["seen"] = seen
@@ -254,6 +268,7 @@ def _run_scan_locked(watched, wildcard, fallback, similarity, max_dist,
         "alerts":          all_alerts,
         "domains_scanned": len(watched),
         "elapsed":         elapsed,
+        "failed":          failed,
     }
 
 
@@ -271,14 +286,14 @@ def _print_cert_card(a: Dict, src_label: str):
     print(
         "  " + color("║ ", C.CYAN) +
         color("NEW CERTIFICATE", C.BOLD + C.WHITE) + "  " + status +
-        " " * max(0, W - 27) + color(" ║", C.CYAN)
+        " " * max(0, W - 19 - len(strip_ansi(status))) + color(" ║", C.CYAN)
     )
     print("  " + color("╠" + "═" * W + "╣", C.CYAN))
 
     def card_row(k, v, vc=C.WHITE):
         kk  = f"  {k:<12} "
         vv  = str(v)[:W - len(kk) - 1]
-        pad = W - len(kk) - len(vv) - 1
+        pad = W - len(kk) - len(vv)
         print(
             "  " + color("║", C.CYAN) +
             color(kk, C.DIM + C.CYAN) +
@@ -297,5 +312,6 @@ def _print_cert_card(a: Dict, src_label: str):
 
     # Score bar
     bar_str = score_bar(score, 30)
-    print("  " + color("║  ", C.CYAN) + bar_str + " " * max(0, W - 36) + color("  ║", C.CYAN))
+    print("  " + color("║  ", C.CYAN) + bar_str +
+          " " * max(0, W - 4 - len(strip_ansi(bar_str))) + color("  ║", C.CYAN))
     print("  " + color("╚" + "═" * W + "╝", C.CYAN))

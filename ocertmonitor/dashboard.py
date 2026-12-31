@@ -2,10 +2,6 @@ from __future__ import annotations
 
 from . import core
 
-from . import core
-
-from . import core
-
 from collections import Counter, defaultdict
 from datetime import timedelta
 from typing import Dict, List
@@ -42,7 +38,7 @@ def _ascii_bar_chart(
 def _sparkline(values: List[int], width: int = 40) -> str:
     if not values:
         return ""
-    blocks = " ▁▂▃▄▅▆▇█"
+    blocks = "▁▂▃▄▅▆▇█"
     mn, mx = min(values), max(values)
     span   = mx - mn or 1
     chars  = [blocks[round((v - mn) / span * (len(blocks) - 1))] for v in values]

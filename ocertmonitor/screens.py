@@ -2,10 +2,6 @@ from __future__ import annotations
 
 from . import core
 
-from . import core
-
-from . import core
-
 import copy
 import glob
 import os
@@ -18,6 +14,7 @@ from typing import Dict, List
 
 from .app import REQUESTS_OK
 from .scan_engine import run_scan
+from .lookalikes import find_lookalikes, print_lookalikes
 from .database import load_db, prune_db, save_db
 from .dates import human_delta, idn_ascii, parse_dt, strip_wildcard, validate_domain
 from .export import export_csv, export_html, export_json
@@ -89,8 +86,29 @@ def module_single_scan():
             _, lclr = threat_label({"Critical":95,"High":75,"Medium":55,"Low":25}.get(lvl, 5))
             row(lvl, str(cnt), val_color=lclr)
 
-    if not found:
+    if result["failed"]:
+        err("Not fully checked: " + ", ".join(result["failed"]))
+    elif not found:
         ok("No new certificates detected in this run")
+
+
+def module_lookalikes():
+    print_header("Look-alike Domains — Who Registered Names Like Yours")
+    nfo("Typos, similar characters, foreign letters, added words and other endings are")
+    nfo("looked up in DNS. Nothing is sent to the look-alike sites unless you ask for TLS.")
+    raw = ask("Domain(s), space-separated (blank = watched domains)")
+    domains = [idn_ascii(d) for d in raw.split()] if raw else list(core._cfg["domains"])
+    bad = [d for d in domains if not validate_domain(d)]
+    if bad:
+        err("Invalid domain: " + ", ".join(bad)); return
+    if not domains:
+        warn("No domain given and none configured"); return
+    with_tls = confirm("Also connect to the sites found and read their certificates?")
+    result = find_lookalikes(domains, with_tls)
+    print_lookalikes(result)
+    if result["found"] and confirm("Save as HTML report?"):
+        export_html(result["found"], ask(
+            "Output path", f"ocert_lookalikes_{datetime.now().strftime('%Y%m%d_%H%M%S')}.html"))
 
 
 def module_live_monitor():
@@ -121,9 +139,16 @@ def module_live_monitor():
             found  = result["new_total"]
             total_found += found
 
+            if core._cfg.get("lookalikes"):
+                extra = find_lookalikes(core._cfg["domains"])
+                print_lookalikes(dict(extra, found=extra["new"]))
+                total_found += len(extra["new"])
+
             print()
             if found:
                 warn(f"Run #{run_count}: {found} new cert(s) detected")
+            elif result["failed"]:
+                err(f"Run #{run_count}: CT query failed for " + ", ".join(result["failed"]))
             else:
                 ok(f"Run #{run_count}: No new certs")
 
@@ -457,6 +482,7 @@ def module_settings():
         row("Fallback source",    "Yes" if core._cfg["fallback"]   else "No")
         row("Similarity (typo)",  "Yes" if core._cfg["similarity"] else "No")
         row("Max typo distance",  str(core._cfg["max_dist"]))
+        row("Look-alikes in monitor", "Yes" if core._cfg.get("lookalikes") else "No")
         row("Retention days",     str(core._cfg["retention"]))
         row("Min alert score",    str(core._cfg.get("min_alert_score", 0)))
 
@@ -465,7 +491,7 @@ def module_settings():
         row("Retries",            str(core._cfg["retries"]))
         row("Backoff factor",     str(core._cfg["backoff"]))
         row("Rate limit",         f"{core._cfg['rate_limit']}s")
-        row("Proxy",              core._cfg.get("proxy", "(none)"))
+        row("Proxy",              core._cfg.get("proxy") or "(none)")
 
         section("Notifications")
         row("Desktop notify",     "Yes" if core._cfg.get("notify_desktop") else "No")
@@ -490,6 +516,7 @@ def module_settings():
         print(color("  [4]", C.CYAN) + "  Max typo distance   " +
               color("[5]", C.CYAN)   + "  Retention days      " +
               color("[6]", C.CYAN)   + "  Min alert score")
+        print(color("  [K]", C.CYAN) + "  Toggle look-alike search in Live Monitor")
         print(color("  ─── Network ────────────────────────────────────", C.DIM))
         print(color("  [7]", C.CYAN) + "  Timeout             " +
               color("[8]", C.CYAN)   + "  Retries             " +
@@ -523,6 +550,9 @@ def module_settings():
         elif ch == "3":
             core._cfg["similarity"] = not core._cfg["similarity"]
             ok(f"Similarity: {'Yes' if core._cfg['similarity'] else 'No'}")
+        elif ch == "K":
+            core._cfg["lookalikes"] = not core._cfg.get("lookalikes")
+            ok(f"Look-alikes in Live Monitor: {'Yes' if core._cfg['lookalikes'] else 'No'}")
         elif ch == "4":
             core._cfg["max_dist"]   = ask_int("Max edit distance", core._cfg["max_dist"], lo=1, hi=6)
         elif ch == "5":
@@ -655,6 +685,7 @@ def _manage_allowlist():
                 if len(rx) > 300:
                     raise re.error("pattern too long (max 300 chars)")
                 core._cfg["allowlist"].append(rx)
+                save_config()
                 ok(f"Added: {rx}")
             except re.error as e:
                 err(f"Invalid regex: {e}")
@@ -662,10 +693,12 @@ def _manage_allowlist():
             idx = ask_int("Index to remove", 0, lo=0, hi=max(0, len(core._cfg["allowlist"]) - 1))
             try:
                 removed = core._cfg["allowlist"].pop(idx)
+                save_config()
                 ok(f"Removed: {removed}")
             except IndexError:
                 err("Invalid index")
         elif ch == "C":
             if confirm("Clear all allowlist patterns?"):
                 core._cfg["allowlist"].clear()
+                save_config()
                 ok("Allowlist cleared")

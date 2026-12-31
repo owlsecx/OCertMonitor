@@ -1,20 +1,20 @@
 <h1 align="center">🦉 OCertMonitor</h1>
 
 <p align="center"><b>Certificate Transparency Log Monitor</b><br/>
-crt.sh / Cert Spotter / Facebook CT · typosquatting &amp; IDN homograph detection · threat scoring · live TLS checks</p>
+crt.sh / Cert Spotter · typosquatting &amp; IDN homograph detection · threat scoring · live TLS checks</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Platform-Linux-0a0a0a?style=flat-square&labelColor=b30000" alt="Platform Linux"/>
-  <img src="https://img.shields.io/badge/Category-ORecon-0a0a0a?style=flat-square&labelColor=b30000" alt="Category ORecon"/>
-  <img src="https://img.shields.io/badge/License-GPL--3.0--only-0a0a0a?style=flat-square&labelColor=b30000" alt="License GPL-3.0-only"/>
-  <img src="https://img.shields.io/badge/Python%203-0a0a0a?style=flat-square&labelColor=b30000" alt="Python 3"/>
-  <img src="https://img.shields.io/badge/Deps-cryptography-0a0a0a?style=flat-square&labelColor=b30000" alt="Deps cryptography"/>
-  <img src="https://img.shields.io/badge/OwlSec-Toolkit-0a0a0a?style=flat-square&labelColor=b30000" alt="OwlSec Toolkit"/>
-  <img src="https://img.shields.io/badge/Version-1.0-0a0a0a?style=flat-square&labelColor=b30000" alt="Version 1.0"/>
+  <img src="https://img.shields.io/badge/Platform-Linux-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Category-ORecon-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/License-GPL--3.0--only-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Python%203-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Deps-requests-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/OwlSec-Toolkit-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Version-2.0.0-0a0a0a?style=flat-square&labelColor=b30000"/>
 </p>
 
 <p align="center">
-  <a href="https://github.com/owlsecx/OCertMonitor/releases/tag/v1.0"><b>⬇️ Download v1.0</b></a> ·
+  <a href="https://github.com/owlsecx/OCertMonitor/releases/tag/v2.0.0"><b>⬇️ Download v2.0.0</b></a> ·
   <a href="https://owlsec.org"><b>owlsec.org</b></a>
 </p>
 
@@ -31,7 +31,7 @@ crt.sh / Cert Spotter / Facebook CT · typosquatting &amp; IDN homograph detecti
 
 OCertMonitor watches Certificate Transparency logs for freshly-issued
 certificates that impersonate your domains. It queries crt.sh (with Cert Spotter
-and Facebook CT as fallbacks), flags typosquatting and IDN / punycode homograph
+as fallback), flags typosquatting and IDN / punycode homograph
 look-alikes with a Damerau-Levenshtein similarity engine, scores each hit for
 threat, raises alerts, and can do a live TLS endpoint check.
 
@@ -52,14 +52,19 @@ OCertMonitor.
 
 ## ✨ Features
 
-- **CT sources** — crt.sh (primary), Cert Spotter + Facebook CT fallbacks
-- **Typosquatting** detection via Damerau-Levenshtein distance
+- **CT sources** — crt.sh (primary), Cert Spotter fallback
+- **Look-alike search** — builds the names people could take for your domain (typos, similar
+  characters, foreign letters, added words, other endings) and finds out in DNS which are
+  registered, which can receive mail, and which are new since the last check
+- **Typosquatting** detection via Damerau-Levenshtein distance for every name in the
+  certificates returned for your domains
 - **IDN / punycode homograph** alerts
 - **Threat scoring** (0–100) and a suspicion classifier with allow-list
-- **Alerts / notifications**, persistent config and a local database
+- **Alerts** on the desktop, by email or webhook (Slack, Discord, …), persistent config and a
+  local database
 - **Live TLS endpoint check**; ASCII statistics dashboard
-- Export reports (HTML and more); interactive TUI + non-interactive CLI
-  (`--scan`, `--monitor`, `--check`)
+- HTML (one self-contained page), CSV and JSON reports; interactive TUI + non-interactive
+  CLI (`--scan`, `--lookalikes`, `--monitor`, `--check`)
 - Process lock to prevent concurrent instances
 
 ---
@@ -67,14 +72,14 @@ OCertMonitor.
 ## ⚙️ Requirements
 
 - **Linux**
-- Python 3.8+ (requires cryptography)
+- Python 3.8+ and [requests](https://pypi.org/project/requests/)
 
 ---
 
 ## 📥 Install / Download
 
 **Prebuilt Linux x86-64 binary** — download `OCertMonitor` from the
-[v1.0 release](https://github.com/owlsecx/OCertMonitor/releases/tag/v1.0):
+[v2.0.0 release](https://github.com/owlsecx/OCertMonitor/releases/tag/v2.0.0):
 
 ```bash
 chmod +x OCertMonitor
@@ -86,6 +91,9 @@ chmod +x OCertMonitor
 ```bash
 git clone https://github.com/owlsecx/OCertMonitor.git
 cd OCertMonitor
+pip install .          # installs the `OCertMonitor` command and requests
+# or run it without installing:
+pip install requests
 python3 -m ocertmonitor --help
 ```
 
@@ -99,6 +107,8 @@ OCertMonitor --scan example.com evil.org
 OCertMonitor --scan example.com --export html
 OCertMonitor --monitor --interval 1800
 OCertMonitor --check example.com mail.example.com:465
+OCertMonitor --lookalikes example.com -o lookalikes.html
+OCertMonitor --monitor --lookalikes            # both, on every run
 ```
 
 Run `python3 -m ocertmonitor` with no arguments for the interactive menu where available. `--help` lists every option.
@@ -126,8 +136,10 @@ ocertmonitor/database.py
 ocertmonitor/dates.py
 ocertmonitor/entry.py
 ocertmonitor/export.py
+ocertmonitor/htmlkit.py
 ocertmonitor/http.py
 ocertmonitor/levenshtein.py
+ocertmonitor/lookalikes.py
 ocertmonitor/main_menu.py
 ocertmonitor/notifications.py
 ocertmonitor/scan_engine.py
@@ -170,14 +182,3 @@ This tool is part of the [OwlSec collection](https://github.com/owlsecx/owl-os#t
 © 2026 Khaled.s.Haddad / Owlsec LLC
 
 Released under the [GNU General Public License v3.0 only](LICENSE) (SPDX: `GPL-3.0-only`).
-
-## Local storage privacy
-
-Newly saved settings use an authenticated encrypted JSON envelope (Fernet).
-Install `cryptography` when running directly from source. Existing plaintext
-files remain readable and convert on their next save. Older releases cannot
-read the encrypted files. Keep a separate secure backup of
-`~/.local/share/owlsec-private/ocertmonitor.key` before moving data or reinstalling.
-Losing this key prevents recovery. The key is local to your Linux account.
-Anyone with access to both the key and the file can read the contents.
-Filenames, older copies and separate exports are outside this protection.

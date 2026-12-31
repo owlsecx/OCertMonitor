@@ -2,10 +2,6 @@ from __future__ import annotations
 
 from . import core
 
-from . import core
-
-from . import core
-
 import re
 from datetime import datetime, timezone
 from typing import Optional
@@ -72,6 +68,15 @@ def idn_ascii(d: str) -> str:
         return d
 
 
+def idn_unicode(d: str) -> str:
+    """Readable form of a punycode name: 'xn--pypal-4ve.com' -> 'pаypal.com'."""
+    d = norm(d)
+    try:
+        return d.encode("ascii").decode("idna")
+    except Exception:
+        return d
+
+
 def has_punycode(d: str) -> bool:
     return any(p.startswith("xn--") for p in norm(d).split("."))
 
@@ -88,7 +93,7 @@ def validate_domain(d: str) -> bool:
     pattern = re.compile(
         r"^(?:[a-zA-Z0-9]"
         r"(?:[a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?"
-        r"\.)+[a-zA-Z]{2,}$"
+        r"\.)+(?:[a-zA-Z]{2,}|xn--[a-zA-Z0-9\-]+)$"
     )
     return bool(pattern.match(d))
 
@@ -99,9 +104,15 @@ def strict_match(subject: str, base: str) -> bool:
     return s == b or s.endswith("." + b)
 
 
+# registries that sell names one level below the country code
+_SECOND_LEVEL = {"ac", "co", "com", "edu", "gob", "gov", "ltd", "mil", "ne", "net", "nom", "or", "org"}
+
+
 def tld_plus_one(domain: str) -> str:
     """Extract registrable domain (approximation without publicsuffix list)."""
     parts = norm(domain).split(".")
+    if len(parts) >= 3 and len(parts[-1]) == 2 and parts[-2] in _SECOND_LEVEL:
+        return ".".join(parts[-3:])          # example.co.uk, example.com.au
     if len(parts) >= 2:
         return ".".join(parts[-2:])
     return domain

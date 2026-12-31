@@ -2,10 +2,6 @@ from __future__ import annotations
 
 from . import core
 
-from . import core
-
-from . import core
-
 import argparse
 import json
 import os
@@ -18,9 +14,10 @@ from .banner import banner
 from .scan_engine import run_scan
 from .dates import idn_ascii, norm, strip_wildcard, validate_domain
 from .export import export_csv, export_html, export_json
+from .lookalikes import find_lookalikes, print_lookalikes
 from .tls_check import print_tls_result, tls_check
 from .screens import _run_cfg
-from .core import abs_path, read_jsonl
+from .core import abs_path
 from .core import _compiled_allowlist
 from .core import err, nfo, ok, warn
 from .core import APP_NAME, DEFAULT_DB_NAME, DEFAULT_JSONL, DEFAULT_LOG_NAME, VERSION, WEBSITE
@@ -32,21 +29,30 @@ def build_arg_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=textwrap.dedent(f"""
         Examples:
-          {sys.argv[0]} --scan example.com evil.org
-          {sys.argv[0]} --scan example.com --export html
-          {sys.argv[0]} --monitor --interval 1800
-          {sys.argv[0]} --scan example.com --no-fallback --no-wildcard
-          {sys.argv[0]} --check example.com mail.example.com:465
+          OCertMonitor --scan example.com evil.org
+          OCertMonitor --scan example.com --export html
+          OCertMonitor --monitor --interval 1800
+          OCertMonitor --scan example.com --no-fallback --no-wildcard
+          OCertMonitor --check example.com mail.example.com:465
+          OCertMonitor --lookalikes example.com -o lookalikes.html
+          OCertMonitor --monitor --lookalikes
 
-        Exit codes: 0 = nothing new / all OK, 1 = new certificates found or
-        a --check target needs attention, 2 = usage / configuration error.
+        Exit codes: 0 = nothing new / all OK, 1 = new certificates or look-alike
+        domains found or a --check target needs attention, 2 = usage /
+        configuration error, or the CT logs or DNS could not be queried.
         """),
     )
     p.add_argument("--scan",      nargs="+", metavar="DOMAIN",  help="Run a one-shot scan")
     p.add_argument("--monitor",   action="store_true",           help="Start monitor mode")
     p.add_argument("--interval",  type=int,  default=None,       help="Monitor interval in seconds (default: config, 3600)")
     p.add_argument("--check",     nargs="+", metavar="HOST[:PORT]", help="Live TLS check of endpoint(s)")
+    p.add_argument("--lookalikes", nargs="*", metavar="DOMAIN",
+                   help="Find registered look-alike domains (no name = watched domains; with --monitor: on every run)")
+    p.add_argument("--with-tls",  action="store_true",
+                   help="With --lookalikes: connect to the sites found and read their certificates")
     p.add_argument("--export",    choices=["html","csv","json"],  help="Export format after scan")
+    p.add_argument("-o", "--output", default="", metavar="FILE",
+                   help="Report file; the format comes from its name (.html .csv .json)")
     p.add_argument("--no-color",  action="store_true",           help="Disable ANSI color")
     p.add_argument("--no-wildcard",action="store_true",          help="Disable wildcard search")
     p.add_argument("--no-fallback",action="store_true",          help="Disable Cert Spotter fallback")
@@ -74,7 +80,7 @@ def cli_scan(args: argparse.Namespace):
             err(f"Invalid domain skipped: {d}")
 
     if not valid:
-        err("No valid domains provided"); sys.exit(1)
+        err("No valid domains provided"); sys.exit(2)
 
     result = run_scan(
         domains         = valid,
@@ -100,18 +106,15 @@ def cli_scan(args: argparse.Namespace):
         print()
         ok(f"Scan complete — {result['new_total']} new cert(s) in {result['elapsed']:.2f}s")
 
+    saved = True
     if args.export and result["alerts"]:
-        al_jsonl = core._cfg.get("alert_jsonl") or abs_path(DEFAULT_JSONL)
-        records  = read_jsonl(al_jsonl)
-        stem     = f"ocert_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-        if args.export == "html":
-            export_html(records, f"{stem}.html")
-        elif args.export == "csv":
-            export_csv(records,  f"{stem}.csv")
-        elif args.export == "json":
-            export_json(records, f"{stem}.json")
+        writer = {"html": export_html, "csv": export_csv, "json": export_json}[args.export]
+        stem   = f"ocert_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
+        saved  = writer(result["alerts"], args.output or f"{stem}.{args.export}")
+    elif args.export:
+        nfo("Nothing new in this scan — no report written (menu [6] exports the full history)")
 
-    if result.get("locked"):
+    if result.get("locked") or result["failed"] or not saved:
         sys.exit(2)
     sys.exit(0 if result["new_total"] == 0 else 1)
 
@@ -121,7 +124,7 @@ def cli_check(args: argparse.Namespace):
     verbose = not args.quiet
     bad = 0
     out = []
-    for t in args.check[:50]:
+    for t in args.check:
         r = tls_check(t, float(core._cfg.get("timeout", 15.0)), int(core._cfg.get("expiry_warn_days", 30)))
         out.append(r)
         if r.get("error") or not r.get("verified") or r.get("expiring"):
@@ -129,12 +132,38 @@ def cli_check(args: argparse.Namespace):
         if verbose:
             print_tls_result(r)
     if args.export == "json":
-        path = f"ocert_tls_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump({"tool": APP_NAME, "version": VERSION, "results": out}, f, indent=2)
+        path = args.output or f"ocert_tls_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"tool": APP_NAME, "version": VERSION, "results": out}, f, indent=2)
+        except OSError as e:
+            err(f"Could not save the report: {e}"); sys.exit(2)
         if verbose:
             ok(f"JSON saved: {os.path.abspath(path)}")
     sys.exit(1 if bad else 0)
+
+
+def cli_lookalikes(args: argparse.Namespace):
+    """Registered look-alike domains; exit 1 when one is new."""
+    verbose = not args.quiet
+    if verbose:
+        banner()
+    domains = [idn_ascii(strip_wildcard(d)) for d in args.lookalikes] or list(core._cfg["domains"])
+    bad = [d for d in domains if not validate_domain(d)]
+    if bad or not domains:
+        err("Invalid domain: " + ", ".join(bad) if bad else "No domain given and none configured")
+        sys.exit(2)
+    result = find_lookalikes(domains, args.with_tls, verbose)
+    if verbose:
+        print_lookalikes(result)
+    saved = True
+    if args.export and result["found"]:
+        writer = {"html": export_html, "csv": export_csv, "json": export_json}[args.export]
+        saved  = writer(result["found"], args.output or
+                        f"ocert_lookalikes_{datetime.now().strftime('%Y%m%d_%H%M%S')}.{args.export}")
+    elif args.export:
+        nfo("Nothing found — no report written")
+    sys.exit(2 if result["failed"] or not saved else 1 if result["new"] else 0)
 
 
 def cli_monitor(args: argparse.Namespace):
@@ -150,7 +179,10 @@ def cli_monitor(args: argparse.Namespace):
         err("No domains in config — use --scan DOMAIN or add via interactive menu")
         sys.exit(2)
 
-    interval = max(30, int(args.interval or core._cfg.get("interval", 3600)))
+    interval = int(core._cfg.get("interval", 3600) if args.interval is None else args.interval)
+    if interval < 30:
+        warn("Interval raised to the minimum of 30 seconds")
+        interval = 30
     if verbose:
         ok(f"Starting monitor for {len(core._cfg['domains'])} domain(s), interval={interval}s")
         warn("Press Ctrl+C to stop")
@@ -162,6 +194,11 @@ def cli_monitor(args: argparse.Namespace):
             run_count += 1
             result      = _run_cfg(verbose=verbose)
             total_found += result["new_total"]
+            if core._cfg.get("lookalikes") or args.lookalikes is not None:
+                extra = find_lookalikes(core._cfg["domains"], args.with_tls, verbose)
+                total_found += len(extra["new"])
+                if verbose:
+                    print_lookalikes(dict(extra, found=extra["new"]))
             if verbose:
                 nfo(f"Run #{run_count}: {result['new_total']} new cert(s) | total {total_found}")
             time.sleep(interval)

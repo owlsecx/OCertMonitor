@@ -2,10 +2,6 @@ from __future__ import annotations
 
 from . import core
 
-from . import core
-
-from . import core
-
 import json
 from typing import Dict, List, Optional, Tuple
 from urllib.parse import quote_plus, urlencode
@@ -24,6 +20,20 @@ def query_crtsh(client: HttpClient, query: str) -> Tuple[List[Dict], Optional[st
     return data, None
 
 
+def merge_crtsh(rows: List[Dict]) -> List[Dict]:
+    """One row per certificate. crt.sh lists the pre-certificate separately and
+    returns only the names that match the query, so the names are joined."""
+    merged: Dict[Tuple, Dict] = {}
+    for r in rows:
+        if not isinstance(r, dict):
+            continue
+        key   = (r.get("serial_number") or r.get("id"), r.get("not_before"))
+        first = merged.setdefault(key, dict(r))
+        names = {n for x in (first, r) for n in str(x.get("name_value") or "").split("\n") if n}
+        first["name_value"] = "\n".join(sorted(names))
+    return list(merged.values())
+
+
 def query_certspotter(
     client:      HttpClient,
     base_domain: str,
@@ -33,15 +43,22 @@ def query_certspotter(
     params = {
         "domain":             d,
         "include_subdomains": "true" if wildcard else "false",
-        "expand":             "dns_names",
+        "expand":             ["dns_names", "issuer"],
     }
-    url  = "https://api.certspotter.com/v1/issuances?" + urlencode(params)
-    data, e = client.get_json(url)
-    if e:
-        return [], e
-    if not isinstance(data, list):
-        return [], "unexpected format"
-    return data, None
+    found: List[Dict] = []
+    # The API returns 100 certificates per page, oldest first
+    for _ in range(50):
+        url     = "https://api.certspotter.com/v1/issuances?" + urlencode(params, doseq=True)
+        data, e = client.get_json(url)
+        if e:
+            return found, e
+        if not isinstance(data, list):
+            return found, "unexpected format"
+        found.extend(data)
+        if len(data) < 100:
+            return found, None
+        params["after"] = data[-1].get("id", "")
+    return found, "too many certificates — result is incomplete"
 
 
 def _parse_crtsh_entry(entry: Dict) -> Tuple[str, str, str, List[str]]:

@@ -2,10 +2,7 @@ from __future__ import annotations
 
 from . import core
 
-from . import core
-
-from . import core
-
+import ipaddress
 import json
 import os
 import re
@@ -57,7 +54,11 @@ def tls_check(target: str, timeout: float = 10.0, warn_days: int = 30) -> Dict:
     except ValueError as e:
         res["error"] = str(e); return res
     res.update(host=host, port=port)
-    sni = idn_ascii(host) if not re.match(r"^[0-9a-fA-F:.]+$", host) else None
+    try:
+        ipaddress.ip_address(host)
+        sni = None
+    except ValueError:
+        sni = idn_ascii(host)
     ctx = _tls_context()
     try:
         with socket.create_connection((host, port), timeout=timeout) as raw, \

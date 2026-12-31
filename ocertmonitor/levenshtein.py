@@ -2,10 +2,6 @@ from __future__ import annotations
 
 from . import core
 
-from . import core
-
-from . import core
-
 from typing import Dict
 
 def dl_distance(a: str, b: str, cap: int = 10) -> int:

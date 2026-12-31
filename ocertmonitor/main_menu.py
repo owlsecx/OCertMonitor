@@ -2,17 +2,13 @@ from __future__ import annotations
 
 from . import core
 
-from . import core
-
-from . import core
-
 import sys
 import time
 
 from .dashboard import module_statistics
 from .banner import banner, show_help
 from .tls_check import module_tls_check
-from .screens import module_db_inspector, module_export_report, module_live_monitor, module_manage_domains, module_settings, module_single_scan, module_view_alerts
+from .screens import module_db_inspector, module_export_report, module_live_monitor, module_lookalikes, module_manage_domains, module_settings, module_single_scan, module_view_alerts
 from .core import abs_path, read_jsonl
 from .core import save_config
 from .core import C, color
@@ -49,6 +45,7 @@ def main_menu():
             ("7", "Statistics     ", "ASCII dashboard and trend analysis",           C.MAGENTA),
             ("8", "Settings       ", "Detection, network, notifications, allowlist", C.ORANGE),
             ("9", "Live TLS Check ", "Handshake: chain, expiry, protocol, SANs",     C.BLUE),
+            ("L", "Look-alikes    ", "Registered domains that resemble yours",       C.BLUE),
         ]
         for num, name, desc, clr in items:
             print(
@@ -99,6 +96,8 @@ def _dispatch(choice: str):
         clear(); module_settings()
     elif choice == "9":
         clear(); module_tls_check();      pause()
+    elif choice == "L":
+        clear(); module_lookalikes();     pause()
     else:
         err("Invalid option — type H for help")
         time.sleep(1)

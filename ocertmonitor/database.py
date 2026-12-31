@@ -2,10 +2,6 @@ from __future__ import annotations
 
 from . import core
 
-from . import core
-
-from . import core
-
 import json
 import os
 import socket
@@ -13,7 +9,7 @@ from datetime import timedelta
 from typing import Dict, Tuple
 
 from .dates import now_iso, now_utc, parse_dt
-from .core import atomic_write_json, ensure_parent
+from .core import atomic_write_json, ensure_parent, warn
 from .core import APP_NAME, SCHEMA_VERSION, VERSION
 
 def _default_db() -> Dict:
@@ -57,8 +53,11 @@ def load_db(path: str) -> Dict:
             data.setdefault("last_check", {})
             data.setdefault("stats",      _default_db()["stats"])
             return data
-        except Exception:
-            return _default_db()
+        except Exception as e:
+            backup = f"{path}.damaged"
+            os.replace(path, backup)
+            warn(f"Seen-certificate database is damaged ({e}) — kept as {backup}, "
+                 "starting a new one")
     return _default_db()
 
 
